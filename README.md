@@ -4,7 +4,7 @@ Interactive Minecraft Java Edition seed map, biome viewer, slime chunk checker, 
 
 Built by **axolotldeveloper**.
 
-Live site: https://axolotlsdeveloper-hub.github.io/sana-seed-map/
+Live site: https://chunkmap.us.ci/
 
 ## Features
 

@@ -2,14 +2,14 @@
   "name": "Sana Seed Map",
   "short_name": "Sana Seed Map",
   "description": "Minecraft Java Edition seed map and structure finder.",
-  "start_url": "/sana-seed-map/",
-  "scope": "/sana-seed-map/",
+  "start_url": "/",
+  "scope": "/",
   "display": "standalone",
   "background_color": "#0c0c0c",
   "theme_color": "#141414",
   "icons": [
     {
-      "src": "/sana-seed-map/assets/mc/dim_overworld.png",
+      "src": "/assets/mc/dim_overworld.png",
       "sizes": "16x16",
       "type": "image/png"
     }
