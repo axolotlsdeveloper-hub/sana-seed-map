@@ -156,10 +156,6 @@ textarea {
   min-width: 0;
 }
 
-.mobile-only {
-  display: none;
-}
-
 .brand {
   display: flex;
   align-items: center;
@@ -317,6 +313,11 @@ textarea {
   background: var(--danger-bg);
   border-color: var(--danger);
   color: var(--danger);
+}
+
+.mobile-only,
+.btn.mobile-only {
+  display: none;
 }
 
 .version-select {
@@ -1426,10 +1427,12 @@ textarea {
 }
 
 @media (max-width: 900px) {
-  .desktop-only {
+  .desktop-only,
+  .btn.desktop-only {
     display: none;
   }
-  .mobile-only {
+  .mobile-only,
+  .btn.mobile-only {
     display: inline-flex;
   }
 
