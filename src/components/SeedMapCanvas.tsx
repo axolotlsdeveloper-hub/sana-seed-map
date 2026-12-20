@@ -122,8 +122,8 @@ export function niceScaleBar(zoom: number): { blocks: number; px: number; label:
   };
 }
 
-function niceRulerStep(zoom: number): number {
-  const targetPx = 110;
+function niceRulerStep(zoom: number, compact: boolean): number {
+  const targetPx = compact ? 86 : 110;
   const approx = targetPx / zoom;
   const steps = [16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536];
   for (const s of steps) {
@@ -220,6 +220,17 @@ export const SeedMapCanvas = forwardRef<SeedMapCanvasHandle, SeedMapCanvasProps>
     const latestPropsRef = useRef(props);
     latestPropsRef.current = props;
 
+    const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+    const pinchRef = useRef<{
+      active: boolean;
+      startDist: number;
+      startZoom: number;
+      anchorWx: number;
+      anchorWz: number;
+    }>({ active: false, startDist: 1, startZoom: 0.2, anchorWx: 0, anchorWz: 0 });
+    const longPressTimerRef = useRef<number | null>(null);
+    const longPressFiredRef = useRef(false);
+
     const dragRef = useRef<{
       active: boolean;
       moved: boolean;
@@ -269,6 +280,13 @@ export const SeedMapCanvas = forwardRef<SeedMapCanvasHandle, SeedMapCanvasProps>
     }, [palette, cubiomesColors]);
 
     const scheduleDrawRef = useRef<() => void>(() => {});
+
+    const clearLongPress = () => {
+      if (longPressTimerRef.current !== null) {
+        window.clearTimeout(longPressTimerRef.current);
+        longPressTimerRef.current = null;
+      }
+    };
 
     const getIcon = useCallback((src: string): HTMLImageElement | null => {
       let img = iconCacheRef.current.get(src);
@@ -836,7 +854,7 @@ export const SeedMapCanvas = forwardRef<SeedMapCanvasHandle, SeedMapCanvasProps>
           }
 
           ctx.restore();
-          hitTargets.push({ kind: 'struct', pt, sx, sy, r: half + 4 });
+          hitTargets.push({ kind: 'struct', pt, sx, sy, r: half + (width < 640 ? 9 : 4) });
         }
 
         for (const wp of p.waypoints) {
@@ -879,7 +897,7 @@ export const SeedMapCanvas = forwardRef<SeedMapCanvasHandle, SeedMapCanvasProps>
           ctx.fillText(wp.name, sx, sy + 11);
           ctx.restore();
 
-          hitTargets.push({ kind: 'waypoint', wp, sx, sy: sy - 18, r: 16 });
+          hitTargets.push({ kind: 'waypoint', wp, sx, sy: sy - 18, r: width < 640 ? 22 : 16 });
         }
 
         const mTarget = p.measureB ?? (p.measureMode ? cursorWorldRef.current : null);
@@ -963,12 +981,13 @@ export const SeedMapCanvas = forwardRef<SeedMapCanvasHandle, SeedMapCanvasProps>
         }
 
         if (p.overlays.coordRuler) {
-          const rSizeTop = 20;
-          const rSizeLeft = 38;
+          const compactRuler = width < 640;
+          const rSizeTop = compactRuler ? 18 : 20;
+          const rSizeLeft = compactRuler ? 34 : 38;
           const bg = isLight ? '#f5f5f5' : '#141414';
           const fg = isLight ? '#4a4a4a' : '#a3a3a3';
           const lineCol = isLight ? '#cccccc' : '#2e2e2e';
-          const step = niceRulerStep(zoom);
+          const step = niceRulerStep(zoom, compactRuler);
 
           ctx.fillStyle = bg;
           ctx.fillRect(0, 0, width, rSizeTop);
@@ -983,7 +1002,9 @@ export const SeedMapCanvas = forwardRef<SeedMapCanvasHandle, SeedMapCanvasProps>
           ctx.lineTo(rSizeLeft - 0.5, height);
           ctx.stroke();
 
-          ctx.font = '500 10px ui-monospace, Menlo, Consolas, monospace';
+          ctx.font = compactRuler
+            ? '500 9px ui-monospace, Menlo, Consolas, monospace'
+            : '500 10px ui-monospace, Menlo, Consolas, monospace';
           ctx.fillStyle = fg;
 
           ctx.textAlign = 'center';
@@ -991,7 +1012,7 @@ export const SeedMapCanvas = forwardRef<SeedMapCanvasHandle, SeedMapCanvasProps>
           const startRx = Math.floor(minBlockX / step) * step;
           for (let bx = startRx; bx <= maxBlockX; bx += step) {
             const sx = toScreenX(bx);
-            if (sx < rSizeLeft + 18 || sx > width - 14) continue;
+            if (sx < rSizeLeft + 18 || sx > width - 16) continue;
             ctx.beginPath();
             ctx.moveTo(Math.floor(sx) + 0.5, rSizeTop - 4);
             ctx.lineTo(Math.floor(sx) + 0.5, rSizeTop);
@@ -1009,7 +1030,7 @@ export const SeedMapCanvas = forwardRef<SeedMapCanvasHandle, SeedMapCanvasProps>
             ctx.moveTo(rSizeLeft - 4, Math.floor(sy) + 0.5);
             ctx.lineTo(rSizeLeft, Math.floor(sy) + 0.5);
             ctx.stroke();
-            ctx.fillText(String(bz), rSizeLeft - 6, sy);
+            ctx.fillText(String(bz), rSizeLeft - 5, sy);
           }
 
           ctx.fillStyle = bg;
@@ -1162,18 +1183,60 @@ export const SeedMapCanvas = forwardRef<SeedMapCanvasHandle, SeedMapCanvasProps>
       return () => ro.disconnect();
     }, [scheduleDraw]);
 
+    useEffect(() => () => clearLongPress(), []);
+
     const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-      if (e.button !== 0) return;
-      const rect = e.currentTarget.getBoundingClientRect();
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      const canvas = e.currentTarget;
+      const rect = canvas.getBoundingClientRect();
       const sx = e.clientX - rect.left;
       const sy = e.clientY - rect.top;
-      e.currentTarget.setPointerCapture(e.pointerId);
+      canvas.setPointerCapture(e.pointerId);
+      pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+      if (pointersRef.current.size === 2) {
+        clearLongPress();
+        const pts = Array.from(pointersRef.current.values());
+        const dist = Math.max(10, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
+        const midX = (pts[0].x + pts[1].x) / 2 - rect.left;
+        const midY = (pts[0].y + pts[1].y) / 2 - rect.top;
+        const cam = latestPropsRef.current.camera;
+        pinchRef.current = {
+          active: true,
+          startDist: dist,
+          startZoom: cam.zoom,
+          anchorWx: cam.x + (midX - rect.width / 2) / cam.zoom,
+          anchorWz: cam.z + (midY - rect.height / 2) / cam.zoom,
+        };
+        dragRef.current.active = false;
+        dragRef.current.moved = true;
+        setHoveredTarget(null);
+        return;
+      }
+
+      longPressFiredRef.current = false;
+      if (e.pointerType === 'touch') {
+        const startClientX = e.clientX;
+        const startClientY = e.clientY;
+        const bx = Math.floor(camera.x + (sx - rect.width / 2) / camera.zoom);
+        const bz = Math.floor(camera.z + (sy - rect.height / 2) / camera.zoom);
+        clearLongPress();
+        longPressTimerRef.current = window.setTimeout(() => {
+          if (pointersRef.current.size === 1 && !dragRef.current.moved) {
+            longPressFiredRef.current = true;
+            dragRef.current.active = false;
+            setDragging(false);
+            onContextMenuAt(startClientX, startClientY, bx, bz);
+          }
+        }, 550);
+      }
+
       dragRef.current = {
         active: true,
         moved: false,
-        boxMode: e.shiftKey,
-        startX: e.shiftKey ? sx : e.clientX,
-        startY: e.shiftKey ? sy : e.clientY,
+        boxMode: e.pointerType === 'mouse' && e.shiftKey,
+        startX: e.pointerType === 'mouse' && e.shiftKey ? sx : e.clientX,
+        startY: e.pointerType === 'mouse' && e.shiftKey ? sy : e.clientY,
         curX: sx,
         curY: sy,
         origCamX: camera.x,
@@ -1189,6 +1252,24 @@ export const SeedMapCanvas = forwardRef<SeedMapCanvasHandle, SeedMapCanvasProps>
       const sx = e.clientX - rect.left;
       const sy = e.clientY - rect.top;
 
+      if (pointersRef.current.has(e.pointerId)) {
+        pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      }
+
+      if (pinchRef.current.active && pointersRef.current.size >= 2) {
+        const pts = Array.from(pointersRef.current.values());
+        const dist = Math.max(10, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
+        const midX = (pts[0].x + pts[1].x) / 2 - rect.left;
+        const midY = (pts[0].y + pts[1].y) / 2 - rect.top;
+        const nextZoom = Math.max(0.012, Math.min(8, pinchRef.current.startZoom * (dist / pinchRef.current.startDist)));
+        onCameraChange({
+          x: pinchRef.current.anchorWx - (midX - rect.width / 2) / nextZoom,
+          z: pinchRef.current.anchorWz - (midY - rect.height / 2) / nextZoom,
+          zoom: nextZoom,
+        });
+        return;
+      }
+
       if (dragRef.current.active) {
         if (dragRef.current.boxMode) {
           dragRef.current.curX = sx;
@@ -1199,8 +1280,10 @@ export const SeedMapCanvas = forwardRef<SeedMapCanvasHandle, SeedMapCanvasProps>
         }
         const dx = e.clientX - dragRef.current.startX;
         const dy = e.clientY - dragRef.current.startY;
-        if (Math.hypot(dx, dy) > 3) {
+        const moveThreshold = e.pointerType === 'touch' ? 7 : 3;
+        if (Math.hypot(dx, dy) > moveThreshold) {
           dragRef.current.moved = true;
+          clearLongPress();
         }
         onCameraChange({
           x: dragRef.current.origCamX - dx / camera.zoom,
@@ -1241,38 +1324,74 @@ export const SeedMapCanvas = forwardRef<SeedMapCanvasHandle, SeedMapCanvasProps>
         distFromOrigin: Math.hypot(bx, bz),
       });
 
-      const targets = hitTargetsRef.current;
-      let hit = null;
-      for (let i = targets.length - 1; i >= 0; i--) {
-        const t = targets[i];
-        if (Math.hypot(sx - t.sx, sy - t.sy) <= t.r) {
-          if (t.kind === 'waypoint') {
-            hit = {
-              label: t.wp.name,
-              sub: `X: ${t.wp.x}  Z: ${t.wp.z}`,
-              icon: t.wp.icon,
-              sx: t.sx,
-              sy: t.sy,
-              accent: t.wp.color,
-            };
-          } else {
-            const meta = STRUCTURE_MAP[t.pt.key];
-            hit = {
-              label: t.pt.index ? `${meta.label} #${t.pt.index}` : meta.label,
-              sub: `X: ${t.pt.x}  Z: ${t.pt.z}${t.pt.ring ? ` · Ring ${t.pt.ring}` : ''}`,
-              icon: meta.icon,
-              sx: t.sx,
-              sy: t.sy,
-              accent: meta.accent,
-            };
+      if (e.pointerType === 'mouse') {
+        const targets = hitTargetsRef.current;
+        let hit = null;
+        for (let i = targets.length - 1; i >= 0; i--) {
+          const t = targets[i];
+          if (Math.hypot(sx - t.sx, sy - t.sy) <= t.r) {
+            if (t.kind === 'waypoint') {
+              hit = {
+                label: t.wp.name,
+                sub: `X: ${t.wp.x}  Z: ${t.wp.z}`,
+                icon: t.wp.icon,
+                sx: t.sx,
+                sy: t.sy,
+                accent: t.wp.color,
+              };
+            } else {
+              const meta = STRUCTURE_MAP[t.pt.key];
+              hit = {
+                label: t.pt.index ? `${meta.label} #${t.pt.index}` : meta.label,
+                sub: `X: ${t.pt.x}  Z: ${t.pt.z}${t.pt.ring ? ` · Ring ${t.pt.ring}` : ''}`,
+                icon: meta.icon,
+                sx: t.sx,
+                sy: t.sy,
+                accent: meta.accent,
+              };
+            }
+            break;
           }
-          break;
         }
+        setHoveredTarget(hit);
       }
-      setHoveredTarget(hit);
     };
 
     const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+      clearLongPress();
+      pointersRef.current.delete(e.pointerId);
+
+      if (pinchRef.current.active) {
+        if (pointersRef.current.size < 2) {
+          pinchRef.current.active = false;
+          if (pointersRef.current.size === 1) {
+            const remaining = Array.from(pointersRef.current.values())[0];
+            dragRef.current = {
+              active: true,
+              moved: true,
+              boxMode: false,
+              startX: remaining.x,
+              startY: remaining.y,
+              curX: remaining.x,
+              curY: remaining.y,
+              origCamX: latestPropsRef.current.camera.x,
+              origCamZ: latestPropsRef.current.camera.z,
+            };
+          } else {
+            dragRef.current.active = false;
+            setDragging(false);
+          }
+        }
+        return;
+      }
+
+      if (longPressFiredRef.current) {
+        longPressFiredRef.current = false;
+        dragRef.current.active = false;
+        setDragging(false);
+        return;
+      }
+
       if (!dragRef.current.active) return;
       const canvas = canvasRef.current;
       const wasBox = dragRef.current.boxMode;
@@ -1412,7 +1531,7 @@ export const SeedMapCanvas = forwardRef<SeedMapCanvasHandle, SeedMapCanvasProps>
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
         ctx.fillText(
-          `sana-seed-map | Seed: ${metaLabel.seed} | ${metaLabel.version} | ${metaLabel.dimension} | (${Math.round(latestPropsRef.current.camera.x)}, ${Math.round(latestPropsRef.current.camera.z)})`,
+          `chunkmap.us.ci | Seed: ${metaLabel.seed} | ${metaLabel.version} | ${metaLabel.dimension} | (${Math.round(latestPropsRef.current.camera.x)}, ${Math.round(latestPropsRef.current.camera.z)})`,
           10,
           h - 15,
         );
@@ -1448,6 +1567,7 @@ export const SeedMapCanvas = forwardRef<SeedMapCanvasHandle, SeedMapCanvasProps>
           onPointerCancel={handlePointerUp}
           onContextMenu={handleContextMenu}
           onPointerLeave={() => {
+            clearLongPress();
             onHoverChange(null);
             setHoveredTarget(null);
             cursorWorldRef.current = null;

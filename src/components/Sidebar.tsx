@@ -39,6 +39,7 @@ export type SidebarTab = 'layers' | 'biomes' | 'finder' | 'pins';
 
 interface SidebarProps {
   open: boolean;
+  onClose: () => void;
   tab: SidebarTab;
   onTabChange: (t: SidebarTab) => void;
   mcVersion: number;
@@ -80,6 +81,7 @@ interface SidebarProps {
 export function Sidebar(props: SidebarProps) {
   const {
     open,
+    onClose,
     tab,
     onTabChange,
     mcVersion,
@@ -201,8 +203,16 @@ export function Sidebar(props: SidebarProps) {
   };
 
   return (
-    <aside className={`sidebar${open ? '' : ' collapsed'}`} aria-label="Map controls">
-      <div className="sidebar-tabs" role="tablist">
+    <>
+      {open && <div className="sheet-backdrop" onClick={onClose} aria-hidden="true" />}
+      <aside className={`sidebar${open ? '' : ' collapsed'}`} aria-label="Map controls">
+        <div className="sheet-header-bar">
+          <span>Map Controls</span>
+          <button className="btn btn-sm btn-icon" onClick={onClose} aria-label="Close controls">
+            <X size={14} />
+          </button>
+        </div>
+        <div className="sidebar-tabs" role="tablist">
         <button
           role="tab"
           aria-selected={tab === 'layers'}
@@ -714,6 +724,7 @@ export function Sidebar(props: SidebarProps) {
         )}
       </div>
     </aside>
+    </>
   );
 }
 

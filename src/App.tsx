@@ -140,7 +140,9 @@ export default function App() {
     ...DEFAULT_ENABLED_STRUCTURES,
   });
 
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sidebarOpen, setSidebarOpen] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth > 900 : true,
+  );
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>('layers');
   const [linkPortalCoords, setLinkPortalCoords] = useState(true);
   const [pinMode, setPinMode] = useState(false);
@@ -480,6 +482,9 @@ export default function App() {
     }));
     setInlineX(String(Math.round(x)));
     setInlineZ(String(Math.round(z)));
+    if (window.innerWidth <= 900) {
+      setSidebarOpen(false);
+    }
   }, []);
 
   const handleJumpLinkedPortal = useCallback(
@@ -684,7 +689,9 @@ export default function App() {
         icon: assetUrl('assets/mc/lantern.png'),
         color: '#d9a53b',
       });
-      setSidebarOpen(true);
+      if (window.innerWidth > 900) {
+        setSidebarOpen(true);
+      }
       setSidebarTab('pins');
     },
     [dimension, handleAddWaypoint],
@@ -873,6 +880,11 @@ export default function App() {
           }}
           expanded={expanded}
           onToggleExpanded={() => setExpanded((v) => !v)}
+          onOpenGoto={() => {
+            setGotoX(String(Math.round(camera.x)));
+            setGotoZ(String(Math.round(camera.z)));
+            setGotoOpen(true);
+          }}
           onOpenShortcuts={() => setShortcutsOpen(true)}
           onShareLink={handleShareLink}
           onExportPng={handleExportPng}
@@ -884,6 +896,7 @@ export default function App() {
         <main className="workspace">
           <Sidebar
             open={sidebarOpen}
+            onClose={() => setSidebarOpen(false)}
             tab={sidebarTab}
             onTabChange={setSidebarTab}
             mcVersion={mcVersion}
@@ -1140,6 +1153,18 @@ export default function App() {
                   <button type="submit" className="btn btn-sm">Go</button>
                 </form>
 
+                <button
+                  type="button"
+                  className="btn btn-sm mobile-only"
+                  onClick={() => {
+                    setGotoX(String(Math.round(camera.x)));
+                    setGotoZ(String(Math.round(camera.z)));
+                    setGotoOpen(true);
+                  }}
+                >
+                  Go to
+                </button>
+
                 <div className="scale-bar hide-narrow">
                   <span>{scaleBar.label}</span>
                   <span className="scale-line" style={{ width: Math.max(24, Math.min(140, scaleBar.px)) }} />
@@ -1194,6 +1219,7 @@ export default function App() {
         </div>
 
         <h2>Keyboard Shortcuts</h2>
+        <div className="table-scroll">
         <table className="shortcut-table">
           <thead>
             <tr>
@@ -1242,6 +1268,7 @@ export default function App() {
             </tr>
           </tbody>
         </table>
+        </div>
       </section>
 
       <footer className="site-footer">
