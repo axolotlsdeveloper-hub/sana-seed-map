@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://axolotlsdeveloper-hub.github.io/sana-seed-map/sitemap.xml
